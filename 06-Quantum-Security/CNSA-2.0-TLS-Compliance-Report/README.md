@@ -1,4 +1,4 @@
-# CNSA 2.0 Analyzer
+# CNSA 2.0 External Cryptographic Posture Scanner
 
 Single-file scanner that checks everything an external scan can see against CNSA 2.0 and writes an HTML or JSON report organized around the stages in [NSA's December 2026 post-quantum guidance](https://www.nsa.gov/Press-Room/Press-Releases-Statements/Press-Release-View/Article/4662430/nsa-advises-immediate-transition-to-post-quantum-cryptography-to-protect-nation/): inventory, assess risk, triage and implement.
 

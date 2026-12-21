@@ -1,22 +1,19 @@
-# Entra Agent Identity Inventory
+# Entra Agent Identity Tools
 
-`Find-EntraAgentIdentity.ps1` inventories Microsoft Entra agent identities and
-creates an interactive HTML report for reviewing the identities, their related
-directory objects, and potential configuration gaps.
+This folder contains two PowerShell tools for Microsoft Entra Agent Identity governance and validation.
 
-## Features
+## Tools
 
-- Inventories agent identities and optionally filters them by object ID or display-name substring.
-- Reports agent identities, agent users, blueprints, blueprint principals, owners, sponsors, credentials, memberships, permissions, and related objects.
-- Groups findings into risk, gap, and review categories.
-- Generates an HTML overview plus one detail tab per agent identity.
-- Opens the completed report automatically in the default browser.
+| Tool | Purpose |
+|---|---|
+| [`EntraAgentID/Find-EntraAgentIdentity.ps1`](./EntraAgentID/Find-EntraAgentIdentity.ps1) | Inventories agent identities and creates an interactive HTML report. |
+| [`EntraAgentID/Find-EntraAgentID-Log-Abuse.ps1`](./EntraAgentID/Find-EntraAgentID-Log-Abuse.ps1) | Validates blueprint and agent identity ownership, credential hygiene, lineage, audit coverage, and optional write controls. |
 
 ## Prerequisites
 
-- PowerShell 7 or Windows PowerShell 5.1 with the Microsoft Graph modules available.
-- The `Microsoft.Graph.Authentication` module.
-- Permission to sign in and consent to Microsoft Graph delegated permissions.
+- PowerShell 7 or Windows PowerShell 5.1
+- `Microsoft.Graph.Authentication`
+- Permission to consent to the delegated Microsoft Graph scopes used by the selected tool
 
 Install the authentication module for the current user:
 
@@ -24,93 +21,151 @@ Install the authentication module for the current user:
 Install-Module Microsoft.Graph.Authentication -Scope CurrentUser
 ```
 
-The script requests these delegated scopes:
+Run tools from their folder or with an explicit path:
+
+```powershell
+cd 05-Tooling-Scripts/PowerStuff/EntraAgentID/EntraAgentID
+```
+
+## Inventory report
+
+```powershell
+.\Find-EntraAgentIdentity.ps1
+```
+
+The inventory script discovers agent identities and writes `EntraAgentIdentityReport.html`
+to the current directory. It can filter the inventory by agent object ID or display name:
+
+```powershell
+.\Find-EntraAgentIdentity.ps1 -AgentId "00000000-0000-0000-0000-000000000000"
+.\Find-EntraAgentIdentity.ps1 -DisplayName "Finance Agent"
+.\Find-EntraAgentIdentity.ps1 -TenantId "00000000-0000-0000-0000-000000000000" -OutputPath ".\Finance-Agent-Report.html"
+```
+
+The script requests these delegated read scopes:
 
 - `AgentIdentity.Read.All`
 - `AgentIdentityBlueprintPrincipal.Read.All`
 - `Application.Read.All`
 - `Directory.Read.All`
 
-The signed-in account must be able to read the directory objects and relationships
-included in the report. Report completeness depends on the account's permissions,
-tenant configuration, licensing, and log retention.
+The generated report includes an overview and one detail tab per agent identity,
+covering blueprints, agent users, owners, sponsors, credentials, memberships,
+permissions, audit evidence, and configuration findings.
 
-## Usage
+![Entra Agent Identity report overview](./EntraAgentID/entra-agent-report.png)
 
-Run the script from its folder:
+## Control and log-validation script
+
+`Find-EntraAgentID-Log-Abuse.ps1` performs a read-focused controls assessment
+without creating agent identities or acquiring tokens as a blueprint principal.
+By default, it exports results to a timestamped JSON file in the current directory.
 
 ```powershell
-cd 05-Tooling-Scripts/PowerStuff/EntraAgentID/EntraAgentID
-.\Find-EntraAgentIdentity.ps1
+.\Find-EntraAgentID-Log-Abuse.ps1 `
+  -TenantId "00000000-0000-0000-0000-000000000000"
 ```
 
-By default, the script discovers all agent identities in the tenant and writes
-`EntraAgentIdentityReport.html` to the current directory.
-
-### Common examples
-
-Inventory the entire tenant:
+Specify an output file and credential-validity threshold:
 
 ```powershell
-.\Find-EntraAgentIdentity.ps1
-```
-
-Inventory one agent identity by object ID:
-
-```powershell
-.\Find-EntraAgentIdentity.ps1 -AgentId "00000000-0000-0000-0000-000000000000"
-```
-
-Filter identities by display-name substring:
-
-```powershell
-.\Find-EntraAgentIdentity.ps1 -DisplayName "Finance Agent"
-```
-
-Connect to a specific tenant and save the report to a custom path:
-
-```powershell
-.\Find-EntraAgentIdentity.ps1 `
+.\Find-EntraAgentID-Log-Abuse.ps1 `
   -TenantId "00000000-0000-0000-0000-000000000000" `
-  -DisplayName "Finance Agent" `
-  -OutputPath ".\Finance-Agent-Report.html"
+  -CredentialMaxAgeDays 180 `
+  -OutputPath ".\results\controls.json"
 ```
 
-## Result
+The script checks for:
 
-![Entra Agent Identity report overview](./entra-agent-report.png)
+- Missing blueprint and agent identity owners or sponsors
+- Blueprint credentials that are expired, missing an expiry, or valid beyond the configured threshold
+- Agent identities that cannot be traced to a detected blueprint
+- Microsoft-disabled identities and locally disabled identities
+- Credential-related audit events in the previous 30 days
+- Existing blueprint credential count and validity
 
-## Parameters
+Findings are printed as `HIGH`, `MEDIUM`, `LOW`, or `INFO` and exported with the
+run timestamp and exact action results.
 
-| Parameter | Type | Description |
-|---|---|---|
-| `AgentId` | `string` | Agent identity service-principal object ID. When supplied, only that object is queried and it must be an Entra agent identity. |
-| `DisplayName` | `string` | Case-insensitive display-name substring used to filter a tenant-wide agent inventory. |
-| `TenantId` | `string` | Optional tenant ID passed to `Connect-MgGraph`. |
-| `OutputPath` | `string` | Optional HTML output path. Defaults to `EntraAgentIdentityReport.html` in the current directory. |
+### Read scopes
 
-## Report contents
+The default assessment requests:
 
-The generated report includes:
+- `AgentIdentity.Read.All`
+- `Application.Read.All`
+- `AuditLog.Read.All`
+- `Directory.Read.All`
 
-- An overview table of discovered agents, enabled state, event counts, and findings.
-- Per-agent risks and gaps.
-- Sign-in and directory audit evidence.
-- Agent identity attributes.
-- Blueprint and blueprint-principal details.
-- Agent-user relationships.
-- Owners, sponsors, credentials, memberships, app-role assignments, permission grants, and created or owned objects.
+### Credential-alert test
 
-The report may label missing sponsors or owners, missing or unresolved blueprints,
-expired or soon-to-expire credentials, incomplete log queries, or a lack of matching
-log evidence as findings.
+The credential-alert test is opt-in and write-capable. It adds one password
+credential to a specified blueprint for one hour, waits 10 seconds, and removes
+it by default. This validates whether credential additions appear in the tenant's
+alerting or SIEM pipeline.
+
+```powershell
+.\Find-EntraAgentID-Log-Abuse.ps1 `
+  -TenantId "00000000-0000-0000-0000-000000000000" `
+  -RunCredentialAlertTest `
+  -TargetBlueprintAppId "11111111-2222-3333-4444-555555555555"
+```
+
+This mode requires `AgentIdentityBlueprint.AddRemoveCreds.All`. It requires
+`-TargetBlueprintAppId`, and the target must be an application detected as an
+Agent Identity Blueprint during the inventory pass.
+
+By default, `SupportsShouldProcess` can prompt for confirmation because the script
+uses a `High` confirmation impact. Use `-SkipCredentialRollback` only if you
+intend to leave the test credential live; the script prints the exact removal
+command to clean it up manually.
+
+```powershell
+.\Find-EntraAgentID-Log-Abuse.ps1 `
+  -TenantId "00000000-0000-0000-0000-000000000000" `
+  -RunCredentialAlertTest `
+  -TargetBlueprintAppId "11111111-2222-3333-4444-555555555555" `
+  -SkipCredentialRollback
+```
+
+### Ownership remediation
+
+Ownership remediation is also opt-in and write-capable. It adds an owner and/or
+sponsor only to objects that have none in that role; it never removes or replaces
+an existing relationship.
+
+```powershell
+.\Find-EntraAgentID-Log-Abuse.ps1 `
+  -TenantId "00000000-0000-0000-0000-000000000000" `
+  -RemediateOwnership `
+  -DefaultOwnerUserId "owner@contoso.onmicrosoft.com" `
+  -DefaultSponsorUserId "sponsor@contoso.onmicrosoft.com"
+```
+
+`-DefaultOwnerUserId` and `-DefaultSponsorUserId` accept either a user object ID
+or a UPN. The script resolves each value in the selected tenant and requires
+`Application.ReadWrite.All` for remediation.
+
+At least one default owner or sponsor must be supplied with `-RemediateOwnership`.
+An explicit `-Confirm` or `-WhatIf` can be used to control write operations.
+
+## Control-script parameters
+
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `TenantId` | `string` | Required | Microsoft Entra tenant ID used for the Graph connection. |
+| `RunCredentialAlertTest` | `switch` | Off | Adds and then removes a test credential on the specified blueprint. |
+| `TargetBlueprintAppId` | `string` | None | Blueprint application ID for the credential-alert test. |
+| `CredentialMaxAgeDays` | `int` | `180` | Maximum accepted credential remaining-validity threshold. Valid range: 1–3650. |
+| `RemediateOwnership` | `switch` | Off | Adds missing owner/sponsor relationships. |
+| `SkipCredentialRollback` | `switch` | Off | Leaves the alert-test credential live for additional testing. |
+| `OutputPath` | `string` | Timestamped JSON in the current directory | Path for exported findings and actions. |
+| `DefaultOwnerUserId` | `string` | None | Owner object ID or UPN used for remediation. |
+| `DefaultSponsorUserId` | `string` | None | Sponsor object ID or UPN used for remediation. |
 
 ## Notes and limitations
 
-- The script uses Microsoft Graph read operations and delegated authentication.
-- A finding does not by itself prove a vulnerability or misconfiguration.
-- Empty sign-in or audit results do not prove that logging is disabled. Licensing,
-  retention, permissions, tenant configuration, and whether relevant activity
-  occurred can affect results.
-- The inventory is a point-in-time snapshot and is not a substitute for a complete
-  security assessment.
+- Findings are control observations, not proof of a vulnerability.
+- Audit-log coverage depends on licensing, retention, diagnostic settings, and the signed-in account's permissions.
+- A lack of current audit events does not prove that logging is disabled.
+- The credential test only validates the add/removal event path; it does not guarantee a specific SIEM or SOC alert.
+- A point-in-time inventory is not a substitute for a complete security assessment.
